@@ -14,6 +14,8 @@ import shutil
 import zipfile
 from bpy.props import StringProperty, IntProperty, BoolProperty, EnumProperty
 import io
+import sys
+from typing import IO
 from contextlib import redirect_stdout, suppress
 
 bl_info = {
@@ -31,6 +33,30 @@ RODIN_FREE_TRIAL_KEY = "k9TcfFoEhNd9cCPP2guHAHHHkctZHIRhZDywZ1euGUXwihbYLpOjQhof
 # Add User-Agent as required by Poly Haven API
 REQ_HEADERS = requests.utils.default_headers()
 REQ_HEADERS.update({"User-Agent": "blender-mcp"})
+
+
+class MultiOut(io.TextIOBase):
+    """A file-like object that writes to multiple streams simultaneously"""
+    def __init__(self, *streams: IO[str]):
+        super().__init__()
+        self.streams = streams
+        self._closed = False
+
+    def write(self, data: str) -> int:
+        """Write data to all streams and return the number of characters written"""
+        for stream in self.streams:
+            stream.write(data)
+            stream.flush()  # Ensure immediate output
+        return len(data)
+
+    def flush(self) -> None:
+        """Flush all streams"""
+        for stream in self.streams:
+            stream.flush()
+
+    def writable(self) -> bool:
+        """Return whether object supports writing"""
+        return True
 
 class BlenderMCPServer:
     def __init__(self, host='localhost', port=9876):
@@ -409,9 +435,10 @@ class BlenderMCPServer:
             # Create a local namespace for execution
             namespace = {"bpy": bpy}
 
-            # Capture stdout during execution, and return it as result
+            # Capture stdout AND log it live using MultiOut
             capture_buffer = io.StringIO()
-            with redirect_stdout(capture_buffer):
+            multi_out = MultiOut(sys.stdout, capture_buffer)
+            with redirect_stdout(multi_out): #type: ignore[arg-type]
                 exec(code, namespace)
 
             captured_output = capture_buffer.getvalue()
